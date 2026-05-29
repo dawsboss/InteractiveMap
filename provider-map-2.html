@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>Provider Locator</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet"/>
+<style>
+:root{
+  --navy:#0f2b46;--teal:#0e7c7b;--teal-lt:#13a8a7;
+  --cream:#f8f5f0;--white:#fdfcfb;--border:#d8d3cb;
+  --text:#1a2e3b;--muted:#6b7f8c;--accent:#e8734a;
+  --ok:#2d8a5e;--err:#c0392b;
+}
+*{box-sizing:border-box;margin:0;padding:0;}
+html,body{height:100%;font-family:'DM Sans',sans-serif;background:var(--cream);color:var(--text);}
+
+/* ── Shell ── */
+body{display:flex;flex-direction:column;overflow:hidden;}
+header{background:var(--navy);color:#fff;padding:11px 16px;display:flex;align-items:center;gap:11px;flex-shrink:0;z-index:10;box-shadow:0 2px 10px rgba(0,0,0,.22);}
+.hdr-icon{width:32px;height:32px;background:var(--teal);border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0;}
+header h1{font-family:'DM Serif Display',serif;font-size:1.15rem;letter-spacing:-.01em;}
+header p{font-size:.68rem;color:rgba(255,255,255,.5);margin-top:1px;}
+
+/* ── Main layout: left panel + map ── */
+.app{flex:1;min-height:0;display:flex;flex-direction:row;overflow:hidden;}
+
+.left-panel{
+  width:340px;flex-shrink:0;
+  display:flex;flex-direction:column;
+  border-right:1px solid var(--border);
+  overflow:hidden;
+  background:var(--white);
+}
+
+/* ── Location section ── */
+.loc-section{
+  flex-shrink:0;
+  background:var(--white);
+  padding:0;
+  border-bottom:2px solid var(--border);
+}
+.loc-header{
+  background:var(--navy);
+  padding:9px 14px;
+  display:flex;align-items:center;gap:7px;
+}
+.loc-header-label{font-size:.63rem;font-weight:600;letter-spacing:.11em;text-transform:uppercase;color:rgba(255,255,255,.55);}
+.loc-body{padding:12px 14px;display:flex;flex-direction:column;gap:10px;}
+.sec-label{font-size:.62rem;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin-bottom:4px;}
+
+/* ── Table section ── */
+.tbl-section{
+  flex:1;min-height:180px;
+  display:flex;flex-direction:column;
+  overflow:hidden;background:var(--white);
+}
+/* Toolbar is never hidden — only the scroll area collapses */
+.tbl-toolbar{flex-shrink:0;}
+
+/* ── Map ── */
+#map{flex:1;min-width:0;z-index:0;}
+
+/* ── Inputs ── */
+input[type=text]{width:100%;padding:9px 11px;border:1.5px solid var(--border);border-radius:8px;font-family:'DM Sans',sans-serif;font-size:.84rem;color:var(--text);background:#fff;outline:none;transition:border .15s;-webkit-appearance:none;}
+input[type=text]:focus{border-color:var(--teal);}
+input[type=text]::placeholder{color:#aab5bb;}
+.input-row{display:flex;gap:7px;position:relative;}
+
+/* ── Buttons ── */
+.btn{padding:9px 13px;border:none;border-radius:8px;font-family:'DM Sans',sans-serif;font-size:.82rem;font-weight:500;cursor:pointer;transition:all .15s;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;-webkit-tap-highlight-color:transparent;}
+.btn-primary{background:var(--teal);color:#fff;} .btn-primary:hover{background:#0a6a6a;}
+.btn-outline{background:#fff;color:var(--teal);border:1.5px solid var(--teal);} .btn-outline:hover{background:#f0fafa;}
+.btn-ghost{background:transparent;color:var(--muted);border:1.5px solid var(--border);font-size:.76rem;padding:7px 11px;} .btn-ghost:hover{background:var(--cream);color:var(--text);}
+.btn-danger{background:none;border:none;color:#c0392b;padding:5px 7px;cursor:pointer;border-radius:5px;font-size:.8rem;transition:background .1s;} .btn-danger:hover{background:#fdf0f0;}
+.btn:disabled{opacity:.4;cursor:not-allowed;}
+.btn-wide{width:100%;justify-content:center;padding:10px;}
+.divider{display:flex;align-items:center;gap:8px;}
+.divider span{font-size:.69rem;color:var(--muted);white-space:nowrap;}
+.divider:before,.divider:after{content:'';flex:1;height:1px;background:var(--border);}
+
+/* ── Autocomplete ── */
+.ac-wrap{flex:1;position:relative;}
+.ac-drop{position:absolute;top:calc(100% + 3px);left:0;right:0;background:#fff;border:1.5px solid var(--teal);border-radius:8px;box-shadow:0 6px 20px rgba(15,43,70,.14);z-index:9000;overflow:hidden;display:none;}
+.ac-drop.open{display:block;}
+.ac-item{padding:8px 11px;font-size:.8rem;cursor:pointer;border-bottom:1px solid var(--border);line-height:1.3;transition:background .1s;}
+.ac-item:last-child{border-bottom:none;} .ac-item:hover,.ac-item.sel{background:#f0fafa;}
+.ac-main{font-weight:500;color:var(--text);} .ac-sub{font-size:.7rem;color:var(--muted);margin-top:1px;}
+.ac-msg{padding:9px 11px;font-size:.77rem;color:var(--muted);display:flex;align-items:center;gap:7px;}
+.ac-spin{width:11px;height:11px;flex-shrink:0;border:2px solid var(--border);border-top-color:var(--teal);border-radius:50%;animation:spin .7s linear infinite;}
+@keyframes spin{to{transform:rotate(360deg);}}
+
+/* ── Stats ── */
+.stats-row{display:flex;gap:7px;}
+.stat-chip{flex:1;background:var(--cream);border:1px solid var(--border);border-radius:7px;padding:7px 6px;text-align:center;}
+.stat-num{font-family:'DM Serif Display',serif;font-size:1.2rem;color:var(--navy);line-height:1;}
+.stat-lbl{font-size:.62rem;color:var(--muted);margin-top:1px;}
+.map-btns{display:flex;gap:7px;}
+.map-btns .btn{flex:1;justify-content:center;}
+
+/* ── Table toolbar ── */
+.tbl-toolbar{min-height:40px;padding:5px 10px;display:flex;align-items:center;gap:6px;flex-shrink:0;border-bottom:1px solid var(--border);background:var(--cream);flex-wrap:wrap;}
+.tbl-title{font-size:.77rem;font-weight:600;color:var(--navy);display:flex;align-items:center;gap:5px;flex-shrink:0;}
+.badge{background:var(--teal);color:#fff;font-size:.62rem;padding:1px 7px;border-radius:99px;font-weight:600;}
+.tbl-search{flex:1;min-width:90px;max-width:180px;padding:5px 9px;border:1.5px solid var(--border);border-radius:6px;font-size:.76rem;font-family:inherit;color:var(--text);background:#fff;outline:none;transition:border .15s;}
+.tbl-search:focus{border-color:var(--teal);}
+.tbl-actions{display:flex;gap:5px;flex-shrink:0;}
+/* Sortable headers */
+thead th.sortable{cursor:pointer;user-select:none;}
+thead th.sortable:hover{background:#e5e0d8;}
+thead th.sortable::after{content:' ↕';opacity:.3;font-size:.58rem;}
+thead th.sortable.asc::after{content:' ↑';opacity:1;}
+thead th.sortable.desc::after{content:' ↓';opacity:1;}
+
+/* ── Progress ── */
+.prog-wrap{padding:6px 10px;flex-shrink:0;border-bottom:1px solid var(--border);display:none;}
+.prog-wrap.show{display:block;}
+.prog-bg{height:5px;background:var(--border);border-radius:99px;overflow:hidden;}
+.prog-fill{height:100%;background:linear-gradient(90deg,var(--teal),var(--teal-lt));border-radius:99px;transition:width .3s;width:0%;}
+.prog-lbl{font-size:.7rem;color:var(--muted);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+
+/* ── Table ── */
+.tbl-scroll{flex:1;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch;}
+table{width:100%;border-collapse:collapse;font-size:.78rem;}
+thead th{position:sticky;top:0;background:#f0ede8;color:var(--muted);font-size:.61rem;letter-spacing:.09em;text-transform:uppercase;font-weight:600;padding:6px 8px;border-bottom:1px solid var(--border);white-space:nowrap;z-index:1;}
+tbody tr:nth-child(even){background:#faf8f5;}
+tbody tr:hover{background:#f0fafa;}
+td{padding:6px 8px;border-bottom:1px solid #ede9e3;vertical-align:middle;max-width:200px;}
+td[contenteditable]{outline:none;cursor:text;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+td[contenteditable]:focus{background:#fff;box-shadow:inset 0 0 0 2px var(--teal);border-radius:3px;white-space:normal;overflow:visible;}
+td[contenteditable]:empty:before{content:attr(data-ph);color:#ccc;pointer-events:none;}
+.col-st{width:68px;text-align:center;}
+.col-nm{min-width:130px;}
+.col-ad{min-width:160px;}
+.col-ur{min-width:120px;}
+.col-no{min-width:150px;}
+.col-di{width:72px;text-align:center;font-weight:500;color:var(--teal);font-size:.75rem;}
+.col-dl{width:34px;text-align:center;}
+.sbadge{font-size:.67rem;padding:2px 6px;border-radius:99px;display:inline-flex;align-items:center;gap:3px;white-space:nowrap;}
+.s-ok{background:#e8f7f0;color:var(--ok);}
+.s-err{background:#fdf0f0;color:var(--err);}
+.s-ap{background:#fff8e6;color:#a07010;}
+.s-wait{background:#f0f0f0;color:var(--muted);}
+
+/* ── Drop zone ── */
+.tbl-dropzone{padding:24px 14px;text-align:center;cursor:pointer;border:2.5px dashed var(--border);border-radius:10px;margin:12px;transition:all .2s;background:#fff;}
+.tbl-dropzone:hover,.tbl-section.drag-over .tbl-dropzone{border-color:var(--teal);background:#f0fafa;}
+.tbl-section.drag-over{outline:3px solid var(--teal);outline-offset:-2px;}
+.tdz-icon{font-size:2rem;margin-bottom:7px;}
+.tdz-main{font-size:.88rem;font-weight:600;color:var(--navy);margin-bottom:4px;}
+.tdz-sub{font-size:.76rem;color:var(--muted);line-height:1.6;margin-bottom:7px;}
+.tdz-sub strong{color:var(--teal);}
+.tdz-sub a{color:var(--teal);cursor:pointer;text-decoration:underline;}
+.tdz-pill{font-size:.68rem;color:var(--muted);background:var(--cream);display:inline-block;padding:4px 12px;border-radius:99px;}
+
+/* ── Popup ── */
+.leaflet-popup-content-wrapper{border-radius:10px!important;box-shadow:0 4px 22px rgba(15,43,70,.2)!important;padding:0!important;overflow:hidden;}
+.leaflet-popup-content{margin:0!important;width:auto!important;}
+/* suppress default tooltip background card */
+.leaflet-tooltip{display:none!important;}
+.cpop{min-width:215px;max-width:295px;font-family:'DM Sans',sans-serif;}
+.cpop-hdr{background:var(--navy);padding:9px 13px;display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.cpop-hdr-label{font-size:.66rem;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:rgba(255,255,255,.5);}
+.cpop-dist-badge{font-size:.72rem;font-weight:600;color:#fff;background:rgba(255,255,255,.18);padding:3px 9px;border-radius:99px;white-space:nowrap;flex-shrink:0;}
+.cpop-name{padding:9px 13px 3px;font-family:'DM Serif Display',serif;font-size:1.05rem;color:var(--navy);line-height:1.2;}
+.cpop-addr{padding:0 13px 8px;font-size:.75rem;color:var(--muted);line-height:1.4;}
+.cpop-notes{margin:0 13px 9px;font-size:.75rem;color:var(--text);background:#faf8f5;border-radius:6px;padding:7px 10px;border-left:3px solid var(--teal);line-height:1.4;white-space:pre-wrap;}
+.cpop-foot{padding:5px 13px 12px;}
+.cpop-link{display:inline-block;padding:7px 14px;background:var(--teal);color:#fff!important;border-radius:6px;font-size:.79rem;font-weight:500;text-decoration:none!important;transition:background .15s;}
+.cpop-link:hover{background:#0a6a6a;}
+.my-cpop .cpop-hdr{background:var(--accent);}
+
+/* ── Toast ── */
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%) translateY(14px);background:var(--navy);color:#fff;padding:9px 18px;border-radius:8px;font-size:.8rem;opacity:0;transition:all .3s;z-index:9999;pointer-events:none;white-space:nowrap;}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+.toast.err{background:var(--err);} .toast.ok{background:var(--ok);}
+
+::-webkit-scrollbar{width:4px;height:4px;}
+::-webkit-scrollbar-track{background:transparent;}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:99px;}
+
+/* ── Mobile ── */
+@media(max-width:700px){
+  html,body{overflow:hidden;}
+  .app{flex-direction:column;height:100%;}
+  .left-panel{
+    width:100%;flex-shrink:0;
+    border-right:none;border-bottom:2px solid var(--border);
+    max-height:70vh;overflow:hidden;
+  }
+  /* When collapsed: tbl-section shrinks to just toolbar height */
+  .tbl-section{min-height:0;}
+  .tbl-section .tbl-scroll,
+  .tbl-section .prog-wrap{transition:max-height .28s ease,opacity .2s;max-height:300px;opacity:1;}
+  .tbl-section.mob-collapsed .tbl-scroll,
+  .tbl-section.mob-collapsed .prog-wrap{max-height:0!important;opacity:0;overflow:hidden;}
+  #map{flex:1;min-height:220px;}
+  #tblToggleBtn{display:inline-flex!important;}
+  .gps-long{display:none;}
+  td{padding:9px 8px;}
+  .btn-danger{padding:8px 10px;}
+  .col-ur,.col-no{display:none;}
+  .tbl-search{max-width:110px;}
+}
+@media(min-width:701px){
+  .gps-short{display:none;}
+  #tblToggleBtn{display:none!important;}
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="hdr-icon">🗺️</div>
+  <div>
+    <h1>Provider Locator</h1>
+    <p>Find healthcare providers near you</p>
+  </div>
+</header>
+
+<div class="app">
+
+  <div class="left-panel">
+
+    <!-- Location -->
+    <div class="loc-section">
+      <div class="loc-header">
+        <span style="font-size:1rem;">📍</span>
+        <span class="loc-header-label">Your Starting Location</span>
+      </div>
+      <div class="loc-body">
+        <button class="btn btn-primary btn-wide" id="gpsBtn" onclick="useGPS()">
+          📡 <span class="gps-long">Use My Current Location</span><span class="gps-short">Use My Location</span>
+        </button>
+        <div class="divider"><span>or type an address</span></div>
+        <div class="input-row">
+          <div class="ac-wrap">
+            <input type="text" id="myAddress" placeholder="123 Main St, City, State…" autocomplete="off"/>
+            <div class="ac-drop" id="acDrop"></div>
+          </div>
+          <button class="btn btn-outline" id="goBtn" onclick="setMyLocation()">Go</button>
+        </div>
+        <div id="statsWrap" style="display:none;">
+          <div class="stats-row" style="margin-bottom:7px;">
+            <div class="stat-chip"><div class="stat-num" id="sTotal">0</div><div class="stat-lbl">Total</div></div>
+            <div class="stat-chip"><div class="stat-num" id="sMapped">0</div><div class="stat-lbl">Mapped</div></div>
+            <div class="stat-chip"><div class="stat-num" id="sFailed">0</div><div class="stat-lbl">Not Found</div></div>
+          </div>
+          <div class="map-btns">
+            <button class="btn btn-ghost" onclick="fitMap()">Fit All</button>
+            <button class="btn btn-ghost" onclick="clearAll()">Clear</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Table -->
+    <div class="tbl-section" id="tblSection">
+      <div class="tbl-toolbar">
+        <div class="tbl-title">Providers <span class="badge" id="tblBadge" style="display:none;"></span></div>
+        <input type="text" id="tblSearch" class="tbl-search" placeholder="🔍 Filter…" oninput="filterTable()"/>
+        <div class="tbl-actions">
+          <button class="btn btn-ghost" onclick="triggerImport()" title="Import file">📂</button>
+          <button class="btn btn-ghost" onclick="addRow()" title="Add row">＋</button>
+          <button class="btn btn-primary" id="applyBtn" onclick="applyToMap()" style="font-size:.74rem;padding:6px 10px;">↻ Map</button>
+          <button class="btn btn-ghost" onclick="exportExcel()" title="Export">↓</button>
+          <button class="btn btn-ghost" id="tblToggleBtn" onclick="toggleTbl()" style="display:none;">▲</button>
+        </div>
+      </div>
+      <div class="prog-wrap" id="progWrap">
+        <div class="prog-bg"><div class="prog-fill" id="progFill"></div></div>
+        <div class="prog-lbl" id="progLbl">Locating…</div>
+      </div>
+      <div class="tbl-scroll">
+        <table>
+          <thead><tr>
+            <th class="col-st">Status</th>
+            <th class="col-nm sortable" onclick="sortTable('name')">Name</th>
+            <th class="col-ad sortable" onclick="sortTable('address')">Address</th>
+            <th class="col-ur">URL</th>
+            <th class="col-no">Notes</th>
+            <th class="col-di sortable" onclick="sortTable('distance')">Distance</th>
+            <th class="col-dl"></th>
+          </tr></thead>
+          <tbody id="provTbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+  </div><!-- /left-panel -->
+
+  <div id="map"></div>
+  <input type="file" id="fileInput" accept=".xlsx,.xls,.csv" onchange="handleFile(this)" style="display:none;"/>
+
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+// ─── State ───────────────────────────────────────────────────────────────────
+let map, myMarker, myCoords=null;
+let providers=[], markerMap={}, geocoding=false, nextId=1;
+const isTouch='ontouchstart' in window;
+
+const EMPTY_HTML=`<tr id="emptyRow"><td colspan="7">
+  <div class="tbl-dropzone" onclick="triggerImport()">
+    <div class="tdz-icon">📋</div>
+    <div class="tdz-main">Drop an Excel or CSV file here</div>
+    <div class="tdz-sub">
+      Accepts <strong>.xlsx</strong> &nbsp;·&nbsp; <strong>.xls</strong> &nbsp;·&nbsp; <strong>.csv</strong><br/>
+      or click to browse &nbsp;·&nbsp; <a onclick="event.stopPropagation();downloadTemplate()">blank template ↓</a>
+    </div>
+    <div class="tdz-pill">Columns: Name · Address · URL · Notes</div>
+  </div>
+</td></tr>`;
+
+// ─── Map ─────────────────────────────────────────────────────────────────────
+map=L.map('map',{zoomControl:true}).setView([39.5,-98.35],4);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+  attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',maxZoom:19
+}).addTo(map);
+window.addEventListener('resize',()=>map.invalidateSize());
+
+// IP geolocation — three HTTPS services, 4s timeout each
+(async()=>{
+  const svcs=[
+    ()=>fetch('https://ipapi.co/json/').then(r=>r.json()).then(d=>d.latitude&&!d.error?{lat:d.latitude,lng:d.longitude}:null),
+    ()=>fetch('https://ipwho.is/').then(r=>r.json()).then(d=>d.success?{lat:d.latitude,lng:d.longitude}:null),
+    ()=>fetch('https://freeipapi.com/api/json').then(r=>r.json()).then(d=>d.latitude?{lat:d.latitude,lng:d.longitude}:null),
+  ];
+  for(const s of svcs){
+    try{
+      const loc=await Promise.race([s(),new Promise((_,r)=>setTimeout(()=>r(),4000))]);
+      if(loc?.lat){map.setView([loc.lat,loc.lng],10);return;}
+    }catch(e){}
+  }
+})();
+
+// ─── Icons ───────────────────────────────────────────────────────────────────
+function makeIcon(color,size=30){
+  const h=Math.round(size*4/3);
+  return L.divIcon({
+    html:`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 32" width="${size}" height="${h}"><path d="M12 0C7.163 0 3 4.163 3 9c0 7 9 23 9 23s9-16 9-23C21 4.163 16.837 0 12 0z" fill="${color}" stroke="white" stroke-width="1.5"/><circle cx="12" cy="9" r="4" fill="white" opacity=".9"/></svg>`,
+    className:'',iconSize:[size,h],iconAnchor:[size/2,h],popupAnchor:[0,-h]
+  });
+}
+const iconP=makeIcon('#0e7c7b');
+const iconMe=makeIcon('#e8734a',34);
+
+// ─── Distance ────────────────────────────────────────────────────────────────
+function haversine(la1,lo1,la2,lo2){
+  const R=3958.8,r=Math.PI/180;
+  const a=Math.sin((la2-la1)*r/2)**2+Math.cos(la1*r)*Math.cos(la2*r)*Math.sin((lo2-lo1)*r/2)**2;
+  return R*2*Math.asin(Math.sqrt(a));
+}
+function distLabel(p){
+  if(!myCoords||!p.coords)return'';
+  const d=haversine(myCoords.lat,myCoords.lng,p.coords.lat,p.coords.lng);
+  return d<10?d.toFixed(1)+' mi':Math.round(d)+' mi';
+}
+
+// ─── GPS ─────────────────────────────────────────────────────────────────────
+function useGPS(){
+  if(!navigator.geolocation){showToast('GPS not supported','err');return;}
+  const btn=document.getElementById('gpsBtn');
+  btn.disabled=true;
+  btn.innerHTML='📡 <span>Locating…</span>';
+  navigator.geolocation.getCurrentPosition(
+    p=>{
+      btn.disabled=false;
+      btn.innerHTML='📡 <span class="gps-long">Use My Current Location</span><span class="gps-short">Use My Location</span>';
+      flyTo(p.coords.latitude,p.coords.longitude,'Your Location');
+    },
+    e=>{
+      btn.disabled=false;
+      btn.innerHTML='📡 <span class="gps-long">Use My Current Location</span><span class="gps-short">Use My Location</span>';
+      showToast(e.code===1?'Permission denied — try typing below':'Location unavailable','err');
+    },{timeout:10000,maximumAge:60000}
+  );
+}
+
+// ─── Geocode ─────────────────────────────────────────────────────────────────
+async function geocode(address){
+  let r=await nom(address);if(r)return r;
+  const parts=address.split(',').map(s=>s.trim());
+  const last=parts[parts.length-1],words=last.split(/\s+/);
+  const zip=words.find(w=>/^\d{5}$/.test(w))||'';
+  const state=words.find(w=>/^[A-Z]{2}$/.test(w))||'';
+  const city=parts.length>=3?parts[parts.length-2]:'';
+  if(parts.length>=2){
+    const street=parts.slice(0,Math.max(1,parts.length-(city?2:1))).join(', ');
+    const q2=[street,city,state,zip,'USA'].filter(Boolean).join(', ');
+    if(q2!==address){r=await nom(q2);if(r)return r;}
+  }
+  if(city||zip){r=await nom([city,state,zip,'USA'].filter(Boolean).join(', '));if(r)return{...r,approx:true};}
+  return null;
+}
+async function nom(q){
+  try{
+    const res=await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=us&q=${encodeURIComponent(q)}`);
+    if(!res.ok)return null;
+    const d=await res.json();
+    if(d&&d.length)return{lat:parseFloat(d[0].lat),lng:parseFloat(d[0].lon)};
+  }catch(e){}
+  return null;
+}
+
+// ─── Autocomplete ─────────────────────────────────────────────────────────────
+let acTimer=null,acIdx=-1,acList=[];
+const acInput=document.getElementById('myAddress');
+const acDrop=document.getElementById('acDrop');
+acInput.addEventListener('input',()=>{
+  clearTimeout(acTimer);const q=acInput.value.trim();
+  if(q.length<4){closeAc();return;}
+  acTimer=setTimeout(()=>fetchAc(q),350);
+});
+acInput.addEventListener('keydown',e=>{
+  if(!acDrop.classList.contains('open')){if(e.key==='Enter')setMyLocation();return;}
+  if(e.key==='ArrowDown'){e.preventDefault();moveAc(1);}
+  else if(e.key==='ArrowUp'){e.preventDefault();moveAc(-1);}
+  else if(e.key==='Enter'){e.preventDefault();pickAc(acIdx);}
+  else if(e.key==='Escape')closeAc();
+});
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#acDrop')&&!e.target.closest('.ac-wrap'))closeAc();});
+async function fetchAc(q){
+  acDrop.classList.add('open');
+  acDrop.innerHTML=`<div class="ac-msg"><div class="ac-spin"></div>Searching…</div>`;
+  try{
+    const res=await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=us&addressdetails=1&q=${encodeURIComponent(q)}`);
+    if(!res.ok)throw 0;
+    acList=await res.json();renderAc();
+  }catch{acDrop.innerHTML=`<div class="ac-msg">⚠ Suggestions unavailable — type and press Go</div>`;}
+}
+function renderAc(){
+  if(!acList.length){acDrop.innerHTML=`<div class="ac-msg">No results</div>`;return;}
+  acIdx=-1;
+  acDrop.innerHTML=acList.map((r,i)=>{
+    const a=r.address||{};
+    const main=[a.house_number,a.road].filter(Boolean).join(' ')||r.display_name.split(',')[0];
+    const sub=[a.city||a.town||a.village,a.state,a.postcode].filter(Boolean).join(', ');
+    return`<div class="ac-item" onpointerdown="pickAc(${i})"><div class="ac-main">${esc(main)}</div><div class="ac-sub">${esc(sub)}</div></div>`;
+  }).join('');
+}
+function moveAc(dir){
+  const items=acDrop.querySelectorAll('.ac-item');if(!items.length)return;
+  items[acIdx]?.classList.remove('sel');
+  acIdx=Math.max(0,Math.min(items.length-1,acIdx+dir));
+  items[acIdx]?.classList.add('sel');items[acIdx]?.scrollIntoView({block:'nearest'});
+}
+function pickAc(i){if(i<0||i>=acList.length)return;const r=acList[i];acInput.value=r.display_name;closeAc();flyTo(parseFloat(r.lat),parseFloat(r.lon),r.display_name);}
+function closeAc(){acDrop.classList.remove('open');acList=[];acIdx=-1;}
+
+async function setMyLocation(){
+  closeAc();
+  const addr=acInput.value.trim();if(!addr){showToast('Please enter an address','err');return;}
+  const btn=document.getElementById('goBtn');btn.disabled=true;btn.textContent='…';
+  const r=await geocode(addr);
+  btn.disabled=false;btn.textContent='Go';
+  if(!r){showToast('Address not found — add city and state','err');return;}
+  if(r.approx)showToast('Showing approximate area','err');
+  flyTo(r.lat,r.lng,addr);
+}
+
+function flyTo(lat,lng,label){
+  myCoords={lat,lng};
+  if(myMarker)map.removeLayer(myMarker);
+  myMarker=L.marker([lat,lng],{icon:iconMe,zIndexOffset:1000})
+    .bindPopup(`<div class="cpop my-cpop"><div class="cpop-hdr"><span class="cpop-hdr-label">Your Location</span></div><div class="cpop-name" style="font-size:.9rem;padding-bottom:12px;">${esc(label)}</div></div>`)
+    .addTo(map);
+  map.flyTo([lat,lng],13,{duration:1.2});
+  showToast('Location set ✓','ok');
+  updateDistances();
+}
+
+// ─── Table ────────────────────────────────────────────────────────────────────
+function renderTable(){
+  const tb=document.getElementById('provTbody');
+  if(!providers.length){tb.innerHTML=EMPTY_HTML;updateBadge();updateStats();return;}
+  tb.innerHTML='';
+  providers.forEach(p=>tb.appendChild(makeRow(p)));
+  updateBadge();updateStats();
+}
+
+function makeRow(p){
+  const tr=document.createElement('tr');
+  tr.dataset.id=p.id;
+  const stTd=document.createElement('td');stTd.className='col-st';stTd.id=`st-${p.id}`;stTd.innerHTML=sbadge(p);tr.appendChild(stTd);
+  [['nm','name','Provider name…'],['ad','address','Full address…'],['ur','url','https://…'],['no','notes','Ratings, hours…']].forEach(([cls,field,ph])=>{
+    const td=document.createElement('td');td.className=`col-${cls}`;td.contentEditable='true';
+    td.dataset.field=field;td.dataset.ph=ph;td.textContent=p[field]||'';
+    if(field==='address')td.addEventListener('blur',()=>{p._dirty=true;});
+    tr.appendChild(td);
+  });
+  const dTd=document.createElement('td');dTd.className='col-di';dTd.id=`di-${p.id}`;dTd.textContent=distLabel(p);tr.appendChild(dTd);
+  const xTd=document.createElement('td');xTd.className='col-dl';
+  xTd.innerHTML=`<button class="btn-danger" onclick="deleteRow('${p.id}')" title="Remove">✕</button>`;tr.appendChild(xTd);
+  return tr;
+}
+
+function sbadge(p){
+  if(!p.geocodedAddress)return`<span class="sbadge s-wait">pending</span>`;
+  if(p.failed)         return`<span class="sbadge s-err">✗ not found</span>`;
+  if(p.approx)         return`<span class="sbadge s-ap">~ area</span>`;
+  return                     `<span class="sbadge s-ok">✓ mapped</span>`;
+}
+
+function updateBadge(){
+  const b=document.getElementById('tblBadge');
+  if(providers.length){b.textContent=providers.length;b.style.display='';}else b.style.display='none';
+}
+function updateStats(){
+  const has=providers.length>0;
+  document.getElementById('statsWrap').style.display=has?'':'none';
+  if(!has)return;
+  document.getElementById('sTotal').textContent=providers.length;
+  document.getElementById('sMapped').textContent=providers.filter(p=>p.coords&&!p.failed).length;
+  document.getElementById('sFailed').textContent=providers.filter(p=>p.failed).length;
+}
+function updateDistances(){
+  providers.forEach(p=>{
+    const el=document.getElementById(`di-${p.id}`);
+    if(el)el.textContent=distLabel(p);
+    // Refresh popup content so distance shows when opened next time
+    if(markerMap[p.id])markerMap[p.id].setPopupContent(popupHtml(p));
+  });
+}
+
+// ─── Filter & Sort ────────────────────────────────────────────────────────────
+let sortCol=null, sortDir=1;
+
+function filterTable(){
+  const q=(document.getElementById('tblSearch')?.value||'').toLowerCase().trim();
+  document.querySelectorAll('#provTbody tr[data-id]').forEach(tr=>{
+    const p=providers.find(x=>x.id==tr.dataset.id);
+    if(!p){tr.style.display='none';return;}
+    const match=!q||
+      p.name.toLowerCase().includes(q)||
+      p.address.toLowerCase().includes(q)||
+      p.notes.toLowerCase().includes(q)||
+      p.url.toLowerCase().includes(q);
+    tr.style.display=match?'':'none';
+  });
+}
+
+function sortTable(col){
+  // Toggle direction if same column
+  if(sortCol===col)sortDir=-sortDir;
+  else{sortCol=col;sortDir=1;}
+
+  providers.sort((a,b)=>{
+    let av,bv;
+    if(col==='distance'){
+      av=myCoords&&a.coords?haversine(myCoords.lat,myCoords.lng,a.coords.lat,a.coords.lng):Infinity;
+      bv=myCoords&&b.coords?haversine(myCoords.lat,myCoords.lng,b.coords.lat,b.coords.lng):Infinity;
+    }else{
+      av=(a[col]||'').toLowerCase();
+      bv=(b[col]||'').toLowerCase();
+    }
+    if(av<bv)return -sortDir;
+    if(av>bv)return sortDir;
+    return 0;
+  });
+
+  // Reorder DOM rows to match sorted providers array
+  const tb=document.getElementById('provTbody');
+  providers.forEach(p=>{
+    const row=tb.querySelector(`tr[data-id="${p.id}"]`);
+    if(row)tb.appendChild(row);
+  });
+
+  // Update header indicators
+  document.querySelectorAll('thead th.sortable').forEach(th=>{
+    th.classList.remove('asc','desc');
+    if(th.getAttribute('onclick')?.includes(`'${col}'`)){
+      th.classList.add(sortDir>0?'asc':'desc');
+    }
+  });
+}
+
+function addRow(){
+  const p={id:nextId++,name:'',address:'',url:'',notes:'',coords:null,geocodedAddress:null,failed:false,approx:false};
+  providers.push(p);
+  document.getElementById('emptyRow')?.remove();
+  document.getElementById('provTbody').appendChild(makeRow(p));
+  updateBadge();updateStats();
+  document.querySelector(`tr[data-id="${p.id}"] [data-field=name]`)?.focus();
+}
+
+function deleteRow(id){
+  const i=providers.findIndex(p=>p.id==id);if(i===-1)return;
+  providers.splice(i,1);
+  if(markerMap[id]){map.removeLayer(markerMap[id]);delete markerMap[id];}
+  document.querySelector(`tr[data-id="${id}"]`)?.remove();
+  if(!providers.length)document.getElementById('provTbody').innerHTML=EMPTY_HTML;
+  updateBadge();updateStats();
+}
+
+function syncTable(){
+  document.querySelectorAll('#provTbody tr[data-id]').forEach(tr=>{
+    const p=providers.find(x=>x.id==tr.dataset.id);if(!p)return;
+    ['name','address','url','notes'].forEach(f=>{
+      const c=tr.querySelector(`[data-field=${f}]`);if(c)p[f]=c.textContent.trim();
+    });
+  });
+}
+
+// ─── Apply / geocode ──────────────────────────────────────────────────────────
+async function applyToMap(silent=false){
+  if(geocoding)return;
+  syncTable();
+  providers.forEach(p=>{
+    if(p._dirty||(p.address&&p.address!==p.geocodedAddress)){
+      if(markerMap[p.id]){map.removeLayer(markerMap[p.id]);delete markerMap[p.id];}
+      p.coords=null;p.failed=false;p.approx=false;p.geocodedAddress=null;
+    }
+    delete p._dirty;
+  });
+  const todo=providers.filter(p=>p.address&&!p.coords&&!p.failed);
+  if(!todo.length){if(!silent){showToast('Map is up to date','ok');updateStats();}fitMap();return;}
+
+  geocoding=true;
+  const btn=document.getElementById('applyBtn');btn.disabled=true;btn.textContent='…';
+  const prog=document.getElementById('progWrap');prog.classList.add('show');
+  if(!silent)showToast(`Locating ${todo.length} provider${todo.length>1?'s':''}…`);
+
+  for(let i=0;i<todo.length;i++){
+    const p=todo[i];
+    setProgress(i/todo.length,`Locating ${p.name||'provider'}…`);
+    const r=await geocode(p.address);
+    await new Promise(res=>setTimeout(res,1100));
+    if(r){p.coords={lat:r.lat,lng:r.lng};p.geocodedAddress=p.address;p.approx=!!r.approx;addOrUpdateMarker(p);}
+    else{p.failed=true;p.geocodedAddress=p.address;}
+    const stEl=document.getElementById(`st-${p.id}`);if(stEl)stEl.innerHTML=sbadge(p);
+    const dEl=document.getElementById(`di-${p.id}`);if(dEl)dEl.textContent=distLabel(p);
+  }
+  geocoding=false;
+  btn.disabled=false;btn.textContent='↻ Map';
+  prog.classList.remove('show');
+  setProgress(0,'');
+  updateStats();
+  showToast(`${providers.filter(p=>p.coords).length} providers on map`,'ok');
+  fitMap();
+}
+
+function setProgress(frac,label){
+  document.getElementById('progFill').style.width=(frac*100)+'%';
+  document.getElementById('progLbl').textContent=label;
+}
+
+// ─── Markers ─────────────────────────────────────────────────────────────────
+function popupHtml(p){
+  const dist=distLabel(p);
+  const distBadge=dist?`<span class="cpop-dist-badge">📍 ${dist}</span>`:'';
+  const notes=p.notes?`<div class="cpop-notes">${esc(p.notes)}</div>`:'';
+  const link=p.url?`<div class="cpop-foot"><a class="cpop-link" href="${escHref(p.url)}" target="_blank" rel="noopener">Visit Website ↗</a></div>`:'';
+  return`<div class="cpop">
+    <div class="cpop-hdr"><span class="cpop-hdr-label">Healthcare Provider</span>${distBadge}</div>
+    <div class="cpop-name">${esc(p.name)}</div>
+    <div class="cpop-addr">${esc(p.address)}</div>
+    ${notes}${link}
+  </div>`;
+}
+
+function addOrUpdateMarker(p){
+  if(markerMap[p.id])map.removeLayer(markerMap[p.id]);
+  const m=L.marker([p.coords.lat,p.coords.lng],{icon:iconP})
+    .bindPopup(L.popup({maxWidth:310}).setContent(popupHtml(p)))
+    .addTo(map);
+  // Only show tooltip on non-touch devices (avoids background card on mobile)
+  if(!isTouch){
+    m.bindTooltip(p.name,{direction:'top',offset:[0,-30]});
+  }
+  m.on('click',()=>{ m.closeTooltip(); m.openPopup(); });
+  markerMap[p.id]=m;
+}
+
+// ─── File import ──────────────────────────────────────────────────────────────
+function triggerImport(){document.getElementById('fileInput').click();}
+
+function handleFile(input){
+  const file=input.files[0];if(!file)return;
+  const reader=new FileReader();
+  reader.onload=async e=>{
+    try{
+      const wb=XLSX.read(e.target.result,{type:'array'});
+      const sheet=wb.Sheets[wb.SheetNames[0]];
+      const rows=XLSX.utils.sheet_to_json(sheet,{defval:''});
+      if(!rows.length){showToast('No data found in file','err');return;}
+      const keys=Object.keys(rows[0]);
+      const col=(...c)=>keys.find(k=>c.some(x=>k.toLowerCase().includes(x)))||'';
+      const nC=col('name','provider','facility','clinic','hospital');
+      const aC=col('address','addr','location','street');
+      const uC=col('url','link','website','web','href','site');
+      const oC=col('notes','note','comment','description','rating','info','detail');
+      const extra=keys.filter(k=>k!==nC&&k!==aC&&k!==uC&&k!==oC);
+      if(!nC||!aC){showToast('Cannot find Name/Address columns','err');return;}
+      clearAll(false);
+      providers=rows.map(r=>{
+        let notes=oC?String(r[oC]||'').trim():'';
+        const ex=extra.map(k=>r[k]?`${k}: ${r[k]}`:'').filter(Boolean).join('\n');
+        if(ex)notes=notes?notes+'\n'+ex:ex;
+        return{id:nextId++,name:String(r[nC]||'').trim(),address:String(r[aC]||'').trim(),url:String(r[uC]||'').trim(),notes,coords:null,geocodedAddress:null,failed:false,approx:false};
+      }).filter(p=>p.name&&p.address);
+      if(!providers.length){showToast('No valid rows found','err');return;}
+      renderTable();
+      // Expand table on mobile when file loads
+      if(window.innerWidth<=700){
+        document.getElementById('tblSection').classList.remove('mob-collapsed');
+        document.getElementById('tblToggleBtn').textContent='▼';
+        mobTblOpen=true;
+      }
+      showToast(`Loaded ${providers.length} providers — mapping…`);
+      await applyToMap(true);
+    }catch(err){showToast('Could not read file','err');console.error(err);}
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+// Drag & drop onto table section
+const tblSec=document.getElementById('tblSection');
+tblSec.addEventListener('dragover',e=>{e.preventDefault();tblSec.classList.add('drag-over');});
+tblSec.addEventListener('dragleave',e=>{if(!tblSec.contains(e.relatedTarget))tblSec.classList.remove('drag-over');});
+tblSec.addEventListener('drop',e=>{e.preventDefault();tblSec.classList.remove('drag-over');const f=e.dataTransfer.files[0];if(f)handleFile({files:e.dataTransfer.files});});
+
+// ─── Mobile toggle ────────────────────────────────────────────────────────────
+let mobTblOpen=false;
+// Start collapsed on mobile
+if(window.innerWidth<=700){
+  document.getElementById('tblSection').classList.add('mob-collapsed');
+  document.getElementById('tblToggleBtn').textContent='▲';
+}
+function toggleTbl(){
+  mobTblOpen=!mobTblOpen;
+  document.getElementById('tblSection').classList.toggle('mob-collapsed',!mobTblOpen);
+  document.getElementById('tblToggleBtn').textContent=mobTblOpen?'▼':'▲';
+}
+
+// ─── Fit / Clear ─────────────────────────────────────────────────────────────
+function fitMap(){
+  const pts=providers.filter(p=>p.coords).map(p=>[p.coords.lat,p.coords.lng]);
+  if(myMarker)pts.push(myMarker.getLatLng());
+  if(pts.length)map.fitBounds(pts,{padding:[40,40],maxZoom:13});
+}
+function clearAll(full=true){
+  Object.values(markerMap).forEach(m=>map.removeLayer(m));markerMap={};
+  if(full){providers=[];renderTable();document.getElementById('fileInput').value='';}
+}
+
+// ─── Export / Template ────────────────────────────────────────────────────────
+function exportExcel(){
+  syncTable();
+  const wb=XLSX.utils.book_new();
+  const ws=XLSX.utils.aoa_to_sheet([['Name','Address','URL','Notes'],...providers.map(p=>[p.name,p.address,p.url,p.notes])]);
+  ws['!cols']=[{wch:35},{wch:45},{wch:40},{wch:50}];
+  XLSX.utils.book_append_sheet(wb,ws,'Providers');
+  XLSX.writeFile(wb,'providers-export.xlsx');
+}
+function downloadTemplate(){
+  const wb=XLSX.utils.book_new();
+  const ws=XLSX.utils.aoa_to_sheet([
+    ['Name','Address','URL','Notes'],
+    ['City General Hospital','123 Main St, Springfield, IL 62701','https://example.com','⭐⭐⭐⭐ | Mon–Fri 8am–5pm | Accepts Medicare'],
+    ['Westside Urgent Care','456 Oak Ave, Shelbyville, IL 62565','https://example.com','Walk-ins welcome | Open weekends'],
+  ]);
+  ws['!cols']=[{wch:35},{wch:45},{wch:40},{wch:50}];
+  XLSX.utils.book_append_sheet(wb,ws,'Providers');
+  XLSX.writeFile(wb,'provider-template.xlsx');
+}
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function escHref(u){const c=String(u||'').trim();return c?(/^https?:\/\//i.test(c)?c:'https://'+c).replace(/"/g,'%22'):'#';}
+function showToast(msg,type=''){
+  const t=document.getElementById('toast');t.textContent=msg;t.className=`toast show ${type}`;
+  clearTimeout(t._t);t._t=setTimeout(()=>t.className=`toast ${type}`,3200);
+}
+
+renderTable();
+</script>
+</body>
+</html>
